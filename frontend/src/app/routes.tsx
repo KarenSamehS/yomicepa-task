@@ -1,0 +1,28 @@
+import type { RouteObject } from 'react-router';
+import { GuestOnly, RequireAuth } from '../features/auth/guards';
+import { SignInPage } from '../features/auth/SignInPage';
+import { SignUpPage } from '../features/auth/SignUpPage';
+import { NotFoundPage } from '../pages/NotFoundPage';
+import { DashboardPlaceholder } from './DashboardPlaceholder';
+import { RootLayout } from './RootLayout';
+
+/** Shared by the app's browser router and the tests' memory router. */
+export const routes: RouteObject[] = [
+  {
+    element: <RootLayout />,
+    children: [
+      {
+        element: <RequireAuth />,
+        children: [{ path: '/', element: <DashboardPlaceholder /> }],
+      },
+      {
+        element: <GuestOnly />,
+        children: [
+          { path: '/signin', element: <SignInPage /> },
+          { path: '/signup', element: <SignUpPage /> },
+        ],
+      },
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  },
+];
