@@ -1,10 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../lib/api-client';
-import { useCurrentUser } from '../auth/hooks';
+import { currentUserKey, useCurrentUser } from '../auth/hooks';
+import type { User } from '../auth/api';
 import { tasksApi, type NewTask, type Task, type TaskChanges } from './api';
 
 /** Prefix of every task list in the cache; each list is keyed by its owner, see useTasks. */
 export const tasksKey = ['tasks'] as const;
+
+/** The cache key of one user's task list. */
+const taskListKey = (userId: string | undefined) => [...tasksKey, userId] as const;
 
 /**
  * The signed-in user's tasks. Keyed by user id and only enabled while someone is signed in,
@@ -14,7 +18,7 @@ export const tasksKey = ['tasks'] as const;
 export function useTasks() {
   const { data: user } = useCurrentUser();
   return useQuery({
-    queryKey: [...tasksKey, user?.id],
+    queryKey: taskListKey(user?.id),
     queryFn: tasksApi.list,
     enabled: !!user,
   });
@@ -23,6 +27,13 @@ export function useTasks() {
 /**
  * A change to one task. On success the cached list is updated from the server's reply, so no
  * refetch is needed. Not optimistic: the screen changes only once the server has accepted it.
+ *
+ * Only the list of the user who made the change is touched. Their list's key is read from the
+ * cache when the change starts (onMutate) and kept with that change. It can't come from the
+ * render: while a change is pending, TanStack Query applies each re-render's options to it, and
+ * if another tab signs someone else in meanwhile, the page may re-render for the new user
+ * before the reply arrives. The old user's list has been removed by then (see useAuthSync), so
+ * the update finds nothing and writes nothing: the reply can't land in the new user's list.
  */
 function useTaskMutation<TVariables, TData>(
   mutationFn: (variables: TVariables) => Promise<TData>,
@@ -31,16 +42,21 @@ function useTaskMutation<TVariables, TData>(
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn,
-    onSuccess: (data, variables) => {
-      queryClient.setQueriesData<Task[]>({ queryKey: tasksKey }, (tasks) =>
-        tasks && applyToList(tasks, data, variables),
+    onMutate: () => ({
+      listKey: taskListKey(queryClient.getQueryData<User | null>(currentUserKey)?.id),
+    }),
+    onSuccess: (data, variables, { listKey }) => {
+      queryClient.setQueryData<Task[]>(
+        listKey,
+        (tasks) => tasks && applyToList(tasks, data, variables),
       );
     },
-    onError: () => {
+    onError: (_error, _variables, started) => {
+      if (!started) return; // onMutate itself failed; no list was involved
       // After a failure the list may be out of date: a 404 means the task was deleted elsewhere
       // (another tab), and a lost response may hide a change the server did make. Reload it
       // (not awaited, so the error is shown right away).
-      void queryClient.invalidateQueries({ queryKey: tasksKey });
+      void queryClient.invalidateQueries({ queryKey: started.listKey });
     },
   });
 }
