@@ -16,7 +16,9 @@ export function TaskItem({ task }: { task: Task }) {
 
   return (
     <ListItem divider sx={{ display: 'block', py: 1.5 }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
+      {/* useFlexGap: space items with CSS gap. Stack's default spacing resets its children's
+          margins, which would cancel the checkbox's negative top margin below. */}
+      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'flex-start' }}>
         <Checkbox
           checked={task.isCompleted}
           onChange={toggle}
@@ -27,7 +29,9 @@ export function TaskItem({ task }: { task: Task }) {
               'aria-label': `Mark “${task.title}” as ${task.isCompleted ? 'not done' : 'done'}`,
             },
           }}
-          sx={{ mt: -0.5 }}
+          // The checkbox has 9px padding around a 24px icon; pulling it up by that padding
+          // centres it on the title's first line (24px line height), not below it.
+          sx={{ mt: '-9px' }}
         />
         <Box sx={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>
           <Typography
