@@ -113,7 +113,7 @@ npx newman run postman/Task-Manager.postman_collection.json -e postman/Task-Mana
 
 The environment points at `http://localhost:3000/api`. Add `--env-var baseUrl=http://localhost:<port>/api` to use another port.
 
-> **Rate limit:** sign-up and sign-in allow 10 attempts per minute per IP address. One run makes 4 sign-ups and 3 sign-ins, so a third run within a minute will get `429` responses. Wait a minute, or restart the API, because the counter is kept in memory.
+> **Rate limit:** sign-up and sign-in each allow 10 attempts per minute per IP address, counted separately. One run makes 4 sign-ups and 3 sign-ins, so a third run within a minute will get `429` responses on sign-up. Wait a minute, or restart the API, because the counter is kept in memory.
 
 ## API
 
@@ -210,7 +210,7 @@ postman/                  API collection and local environment
 - **Sign-in:** a wrong email and a wrong password give the same "Invalid email or password". For an unknown email, the API still runs a bcrypt comparison against a dummy hash, so the response time doesn't reveal whether the account exists. I wrote that on purpose but haven't measured the timing; no test covers it.
 - **Sign-up:** a taken email *does* get a clear `409`. The form needs to say so, which means someone can find out whether an email is registered. The rate limit makes checking many emails slow.
 
-**Rate limiting:** sign-up and sign-in allow 10 requests per minute per IP address. Limitations:
+**Rate limiting:** sign-up and sign-in each allow 10 requests per minute per IP address, counted separately for each endpoint. Limitations:
 
 - The counter is kept in memory, so it resets when the API restarts and isn't shared between instances. Several instances would need a shared store such as Redis.
 - Express's `trust proxy` isn't configured. Behind a reverse proxy, every client would appear to come from the proxy's address and share one limit. It must be configured for the actual proxy before deploying.
@@ -252,8 +252,9 @@ postman/                  API collection and local environment
 - **Server data:** TanStack Query handles data from the server. There's no global store, because the only shared client state is "who is signed in", and that's a query too (`/auth/me`).
 - **Sessions:**
   - **Route guards:** they send signed-out users to sign-in and signed-in users away from it. After signing in, the user returns to the page they first asked for.
-  - **Any 401:** an expired session, or signing out in another tab. The app signs out locally and forgets that user's cached tasks.
-  - **Tasks are cached per user** and only loaded while someone is signed in, so one user's tasks can never be shown to the next.
+  - **Any 401:** for example an expired session. The app signs out locally and forgets that user's cached tasks.
+  - **Tasks are cached per user** and only loaded while someone is signed in. A change to a task updates only the list of the user who made it.
+  - **Other tabs:** all tabs share the cookie, so signing in, up or out in one tab changes the user for all of them. Each tab announces such a change to the app's other tabs (`BroadcastChannel`). A tab signs out when told another tab signed out. When another user signs in, it forgets the previous user's data and asks the API who is signed in before showing anything. Without this, a tab could show the new user's tasks under the previous user's name.
 - **Signing out:** the app only signs out once the API has cleared the cookie. If that request fails, the user stays signed in and sees an error. Signing out locally anyway would be misleading, because the next page load would sign them back in.
 - **Saving changes:**
   - **Not optimistic:** the screen changes once the server has accepted a change, and the list is updated from the server's reply without fetching it again. Instant updates with rollback would feel faster, but on a fast API the difference is small and the code is simpler.
