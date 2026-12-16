@@ -276,3 +276,107 @@ describe('dashboard: session', () => {
     expect(cachedTasks(queryClient)).toEqual([]);
   });
 });
+
+describe('dashboard: when a change fails', () => {
+  it('shows a failed toggle on the task and keeps its state', async () => {
+    const { user } = await openDashboard({
+      'GET /tasks': { status: 200, body: [milk] },
+      'PATCH /tasks/t1': apiError(500, 'Internal server error'),
+    });
+    await taskList();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Mark “Buy milk” as done' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not update the task. Internal server error',
+    );
+    expect(screen.getByRole('checkbox', { name: 'Mark “Buy milk” as done' })).not.toBeChecked();
+  });
+
+  it('disables a checkbox while its change is being saved', async () => {
+    // Browsers don't deliver clicks or key presses to a disabled control, so this is what
+    // stops a quick double click from sending a second, conflicting update.
+    let release = () => {};
+    const { calls, user } = await openDashboard({
+      'GET /tasks': { status: 200, body: [milk] },
+      'PATCH /tasks/t1': () =>
+        new Promise<Reply>((resolve) => {
+          release = () => resolve({ status: 200, body: { ...milk, isCompleted: true } });
+        }),
+    });
+    await taskList();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Mark “Buy milk” as done' }));
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: 'Mark “Buy milk” as done' })).toBeDisabled(),
+    );
+
+    release();
+    // The list updates from the reply just before the checkbox is enabled again.
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: 'Mark “Buy milk” as not done' })).toBeEnabled(),
+    );
+    expect(calls.filter((c) => c.request === 'PATCH /tasks/t1')).toHaveLength(1);
+  });
+
+  it('keeps the edit dialog open with the error, so nothing typed is lost', async () => {
+    const { user } = await openDashboard({
+      'GET /tasks': { status: 200, body: [milk] },
+      'PATCH /tasks/t1': apiError(500, 'Internal server error'),
+    });
+    await taskList();
+
+    await user.click(screen.getByRole('button', { name: 'Edit “Buy milk”' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit task' });
+    await user.type(within(dialog).getByLabelText('Title'), ' and bread');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Internal server error');
+    expect(within(dialog).getByLabelText('Title')).toHaveValue('Buy milk and bread');
+  });
+
+  it('checks the edited title before sending anything', async () => {
+    const { calls, user } = await openDashboard({ 'GET /tasks': { status: 200, body: [milk] } });
+    await taskList();
+
+    await user.click(screen.getByRole('button', { name: 'Edit “Buy milk”' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit task' });
+    await user.clear(within(dialog).getByLabelText('Title'));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(await within(dialog).findByText('Title is required')).toBeInTheDocument();
+    expect(calls.map((c) => c.request)).not.toContain('PATCH /tasks/t1');
+  });
+
+  it('keeps the task and says why when deleting fails', async () => {
+    const { user } = await openDashboard({
+      'GET /tasks': { status: 200, body: [milk] },
+      'DELETE /tasks/t1': apiError(500, 'Internal server error'),
+    });
+    await taskList();
+
+    await user.click(screen.getByRole('button', { name: 'Delete “Buy milk”' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete task?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Internal server error');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(await titlesInList()).toEqual(['Buy milk']);
+  });
+
+  it('goes to the sign-in page when the session expires during a change', async () => {
+    // A 401 on a change (not a load) goes through the mutation cache's handler.
+    const { user, router, queryClient } = await openDashboard({
+      'GET /tasks': { status: 200, body: [milk] },
+      'PATCH /tasks/t1': apiError(401, 'Unauthorized', 'Unauthorized'),
+    });
+    await taskList();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Mark “Buy milk” as done' }));
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/signin');
+    expect(cachedTasks(queryClient)).toEqual([]);
+  });
+});

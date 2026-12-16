@@ -8,7 +8,8 @@ export interface Reply {
   body?: unknown;
 }
 
-type Handler = Reply | ((body: unknown) => Reply);
+/** A fixed reply, or a function of the request body (may return a promise, to hold the reply). */
+type Handler = Reply | ((body: unknown) => Reply | Promise<Reply>);
 
 export interface RecordedCall {
   /** e.g. "POST /auth/signin" */
@@ -43,7 +44,7 @@ export function mockApi(routes: Record<string, Handler>): RecordedCall[] {
           status: 500,
         });
       }
-      const reply = typeof handler === 'function' ? handler(body) : handler;
+      const reply = typeof handler === 'function' ? await handler(body) : handler;
       return reply.status === 204
         ? new Response(null, { status: 204 })
         : new Response(JSON.stringify(reply.body), {
