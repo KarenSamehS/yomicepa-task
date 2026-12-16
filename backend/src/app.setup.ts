@@ -1,5 +1,6 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 import { EnvironmentVariables } from './config/env.validation.js';
@@ -23,6 +24,10 @@ export function configureApp(app: INestApplication): void {
     origin: config.get('CORS_ORIGIN', { infer: true }),
     credentials: true,
   });
+
+  // Parses the Cookie header into req.cookies so the JWT strategy can read the auth cookie.
+  // Unsigned: the JWT inside is already signed and verified.
+  app.use(cookieParser());
 
   app.useGlobalPipes(
     new ValidationPipe({

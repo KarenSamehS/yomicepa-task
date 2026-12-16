@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module.js';
 import { API_PREFIX, configureApp } from './app.setup.js';
+import { ACCESS_TOKEN_COOKIE } from './auth/auth.constants.js';
 import { EnvironmentVariables, NodeEnv } from './config/env.validation.js';
 
 async function bootstrap() {
@@ -20,8 +21,12 @@ async function bootstrap() {
       app,
       new DocumentBuilder()
         .setTitle('Task Manager API')
-        .setDescription('Authentication and personal task management.')
+        .setDescription(
+          'Authentication and personal task management. Auth uses an httpOnly cookie: call ' +
+            '`POST /api/auth/signin` (or signup) here and the browser sends the cookie on later requests.',
+        )
         .setVersion('1.0')
+        .addCookieAuth(ACCESS_TOKEN_COOKIE)
         .build(),
     );
     SwaggerModule.setup(`${API_PREFIX}/docs`, app, document);
