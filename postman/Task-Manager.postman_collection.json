@@ -1,0 +1,755 @@
+{
+  "info": {
+    "name": "Task Manager API",
+    "description": "Every endpoint of the Task Manager API, in an order that runs top to bottom as a story: create an account, manage tasks, and check that users can't see each other's tasks.\n\n## Authentication: an httpOnly cookie, not a header\n\n`POST /auth/signup` and `POST /auth/signin` set a cookie named `access_token` (httpOnly, SameSite=Strict, Path=/api). There is no token in the response body and no `Authorization` header to send: the client just has to send cookies back.\n\n- **Postman / Newman** do this automatically with their cookie jar.\n- **Browser (frontend):** send credentials on every request: `axios.create({ baseURL, withCredentials: true })` or `fetch(url, { credentials: 'include' })`. The API only accepts browser requests from the origin in `CORS_ORIGIN` (default `http://localhost:5173`).\n- Page JavaScript can't read the cookie (that's the point). To know who is signed in, call `GET /auth/me`: 200 = signed in, 401 = not.\n\n## Error format\n\nEvery error has the same shape:\n\n```json\n{ \"statusCode\": 400, \"error\": \"Bad Request\", \"message\": [\"title must not be empty\"], \"path\": \"/api/tasks\", \"timestamp\": \"2026-12-16T09:00:00.000Z\" }\n```\n\n`message` is a list of messages for validation errors (400) and a single string otherwise.\n\n## Running it\n\n1. Start the API (see the project README).\n2. Import this collection and `Task-Manager.local.postman_environment.json`, select the environment, and set `baseUrl` if your API is not on port 3000.\n3. Run the whole collection (Runner) or send requests one by one, in order.\n\nFrom the command line: `npx newman run postman/Task-Manager.postman_collection.json -e postman/Task-Manager.local.postman_environment.json`\n\nEach run signs up new users with unique emails, so it can be repeated. Sign-up and sign-in are rate-limited to 10 requests per minute per IP; a run uses 4 and 3, so wait a minute after two back-to-back runs.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "password", "value": "Secret#123", "type": "string" },
+    { "key": "email", "value": "", "type": "string" },
+    { "key": "otherEmail", "value": "", "type": "string" },
+    { "key": "userId", "value": "", "type": "string" },
+    { "key": "taskId", "value": "", "type": "string" },
+    { "key": "privateTaskId", "value": "", "type": "string" }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Runs after every request in the collection.",
+          "pm.test('Never exposes a password hash', () => {",
+          "  pm.expect(pm.response.text()).to.not.include('passwordHash');",
+          "});",
+          "",
+          "if (pm.response.code >= 400) {",
+          "  pm.test('Error body uses the standard shape', () => {",
+          "    const body = pm.response.json();",
+          "    pm.expect(body).to.have.all.keys('statusCode', 'error', 'message', 'path', 'timestamp');",
+          "    pm.expect(body.statusCode).to.eql(pm.response.code);",
+          "  });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Auth",
+      "description": "Account creation, sign-in and the session cookie.",
+      "item": [
+        {
+          "name": "Sign up",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Unique emails so the collection can be run repeatedly.",
+                  "const stamp = Date.now();",
+                  "pm.collectionVariables.set('email', `jane.${stamp}@example.com`);",
+                  "pm.collectionVariables.set('otherEmail', `bob.${stamp}@example.com`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "",
+                  "const user = pm.response.json();",
+                  "pm.test('Returns the user (id, email, fullName only)', () => {",
+                  "  pm.expect(user).to.have.all.keys('id', 'email', 'fullName');",
+                  "  pm.expect(user.email).to.eql(pm.collectionVariables.get('email'));",
+                  "  pm.expect(user.fullName).to.eql('Jane Doe');",
+                  "});",
+                  "pm.collectionVariables.set('userId', user.id);",
+                  "",
+                  "pm.test('Sets the httpOnly auth cookie', () => {",
+                  "  pm.expect(pm.cookies.has('access_token')).to.be.true;",
+                  "  const setCookie = pm.response.headers.get('Set-Cookie');",
+                  "  pm.expect(setCookie).to.match(/HttpOnly/i);",
+                  "  pm.expect(setCookie).to.match(/SameSite=Strict/i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"fullName\": \"Jane Doe\",\n  \"password\": \"{{password}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/auth/signup",
+            "description": "Creates an account and signs the user in (sets the `access_token` cookie).\n\n**Body**\n- `email`: valid email, max 255. Trimmed and lowercased.\n- `fullName`: 1-100 characters after trimming.\n- `password`: 8-64 characters with at least one letter, one number and one special character (not whitespace).\n\n**201** `{ id, email, fullName }`\n**400** validation errors (list) · **409** `Email is already registered` · **429** too many attempts"
+          }
+        },
+        {
+          "name": "Sign up - email already registered (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('Explains the problem', () => {",
+                  "  pm.expect(pm.response.json().message).to.eql('Email is already registered');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"fullName\": \"Someone Else\",\n  \"password\": \"Other#456\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/auth/signup",
+            "description": "Same email as the previous request. Emails are case-insensitive, so `JANE@example.com` would also be rejected."
+          }
+        },
+        {
+          "name": "Sign up - invalid body (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('Lists every problem', () => {",
+                  "  const messages = pm.response.json().message;",
+                  "  pm.expect(messages).to.be.an('array');",
+                  "  pm.expect(messages).to.include('email must be a valid email address');",
+                  "  pm.expect(messages).to.include('fullName must not be empty');",
+                  "  pm.expect(messages).to.include('password must contain at least one number');",
+                  "  pm.expect(messages).to.include('password must contain at least one special character');",
+                  "});",
+                  "pm.test('Does not sign anyone in', () => {",
+                  "  pm.expect(pm.response.headers.has('Set-Cookie')).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"not-an-email\",\n  \"fullName\": \"   \",\n  \"password\": \"onlyletters\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/auth/signup",
+            "description": "Validation errors come back as a list in `message`, one entry per broken rule, so a form can show them all at once."
+          }
+        },
+        {
+          "name": "Get current user",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('Returns the signed-in user', () => {",
+                  "  const user = pm.response.json();",
+                  "  pm.expect(user).to.have.all.keys('id', 'email', 'fullName');",
+                  "  pm.expect(user.id).to.eql(pm.collectionVariables.get('userId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/auth/me",
+            "description": "Who is signed in, based on the cookie. The frontend calls this on page load to restore the session and to show \"Welcome, {fullName}\".\n\n**200** `{ id, email, fullName }` · **401** not signed in (or the token expired)"
+          }
+        },
+        {
+          "name": "Sign out",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));",
+                  "pm.test('Clears the auth cookie', () => {",
+                  "  pm.expect(pm.response.headers.get('Set-Cookie')).to.match(/access_token=;.*Expires=Thu, 01 Jan 1970/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/auth/signout",
+            "description": "Clears the `access_token` cookie. Always succeeds, even when not signed in.\n\n**204** no body"
+          }
+        },
+        {
+          "name": "Get current user - signed out (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('401 Unauthorized', () => pm.response.to.have.status(401));"]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/auth/me",
+            "description": "Without the cookie, every protected route answers 401."
+          }
+        },
+        {
+          "name": "Sign in - wrong password (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('Generic message (does not say which part was wrong)', () => {",
+                  "  pm.expect(pm.response.json().message).to.eql('Invalid email or password');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"Wrong#1234\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/auth/signin",
+            "description": "A wrong password and an unknown email get the same response, so sign-in can't be used to find out who has an account."
+          }
+        },
+        {
+          "name": "Sign in",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('Returns the user', () => {",
+                  "  pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('userId'));",
+                  "});",
+                  "pm.test('Sets the auth cookie', () => {",
+                  "  pm.expect(pm.cookies.has('access_token')).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/auth/signin",
+            "description": "Signs in and sets the `access_token` cookie. The email is case-insensitive.\n\n**200** `{ id, email, fullName }`\n**400** validation errors · **401** `Invalid email or password` · **429** too many attempts"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Tasks",
+      "description": "Task CRUD for the signed-in user. Every route needs the auth cookie (401 without it).\n\nA task looks like:\n\n```json\n{ \"id\": \"uuid\", \"title\": \"Buy milk\", \"description\": \"2 litres\", \"isCompleted\": false, \"createdAt\": \"ISO date\", \"updatedAt\": \"ISO date\" }\n```\n\n`description` can be `null`.",
+      "item": [
+        {
+          "name": "Create task",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const task = pm.response.json();",
+                  "pm.test('Returns the new task, trimmed and incomplete', () => {",
+                  "  pm.expect(task).to.have.all.keys('id', 'title', 'description', 'isCompleted', 'createdAt', 'updatedAt');",
+                  "  pm.expect(task.title).to.eql('Buy groceries');",
+                  "  pm.expect(task.isCompleted).to.be.false;",
+                  "});",
+                  "pm.collectionVariables.set('taskId', task.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"  Buy groceries \",\n  \"description\": \"Milk, eggs, bread\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/tasks",
+            "description": "**Body**\n- `title`: required, 1-200 characters after trimming.\n- `description`: optional, max 2000 characters; empty means `null`.\n\nNew tasks always start with `isCompleted: false`.\n\n**201** the task · **400** validation errors"
+          }
+        },
+        {
+          "name": "Create task - invalid body (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('Lists every problem', () => {",
+                  "  const messages = pm.response.json().message;",
+                  "  pm.expect(messages).to.include('title must not be empty');",
+                  "  pm.expect(messages).to.include('property isCompleted should not exist');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"   \",\n  \"isCompleted\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/tasks",
+            "description": "Whitespace-only titles are rejected, and so are fields the API doesn't accept (here `isCompleted`, which can only be changed with PATCH)."
+          }
+        },
+        {
+          "name": "List tasks",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('Contains the created task', () => {",
+                  "  const tasks = pm.response.json();",
+                  "  pm.expect(tasks).to.be.an('array');",
+                  "  pm.expect(tasks.map((t) => t.id)).to.include(pm.collectionVariables.get('taskId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/tasks",
+            "description": "All tasks of the signed-in user, newest first. Other users' tasks never appear.\n\n**200** array of tasks (may be empty)"
+          }
+        },
+        {
+          "name": "Get task",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('Returns the task', () => {",
+                  "  pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('taskId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/tasks/{{taskId}}",
+            "description": "**200** the task · **400** id is not a UUID · **404** `Task not found` (also for another user's task)"
+          }
+        },
+        {
+          "name": "Edit task",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('Changes only the fields sent', () => {",
+                  "  const task = pm.response.json();",
+                  "  pm.expect(task.title).to.eql('Buy groceries and fruit');",
+                  "  pm.expect(task.description).to.be.null;",
+                  "  pm.expect(task.isCompleted).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Buy groceries and fruit\",\n  \"description\": null\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/tasks/{{taskId}}",
+            "description": "Partial update: send only the fields to change (`title`, `description`, `isCompleted`). `description: null` clears it; `title` can't be null.\n\n**200** the updated task · **400** validation errors or empty body · **404** `Task not found`"
+          }
+        },
+        {
+          "name": "Mark task complete",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('Task is complete', () => pm.expect(pm.response.json().isCompleted).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isCompleted\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/tasks/{{taskId}}",
+            "description": "There is no separate toggle endpoint: send the state you want. Sending it twice is harmless."
+          }
+        },
+        {
+          "name": "Mark task incomplete",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('Task is incomplete again', () => pm.expect(pm.response.json().isCompleted).to.be.false);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isCompleted\": false\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "Edit task - empty body (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('Explains what is required', () => {",
+                  "  pm.expect(pm.response.json().message).to.eql('At least one of title, description or isCompleted is required');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "Get task - invalid id (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('Says a UUID is expected', () => pm.expect(pm.response.json().message).to.match(/uuid/i));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/tasks/not-a-uuid",
+            "description": "Task ids are UUIDs; anything else is rejected before the database is queried."
+          }
+        },
+        {
+          "name": "Delete task",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('204 No Content', () => pm.response.to.have.status(204));"]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/tasks/{{taskId}}",
+            "description": "**204** no body · **400** id is not a UUID · **404** `Task not found`"
+          }
+        },
+        {
+          "name": "Get task - deleted (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('Says the task was not found', () => {",
+                  "  pm.expect(pm.response.json().message).to.eql('Task not found');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/tasks/{{taskId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Isolation between users",
+      "description": "Jane creates a task; Bob signs up and tries to read, edit and delete it. Bob gets 404 every time, exactly as if the task didn't exist, and Jane's task is untouched.",
+      "item": [
+        {
+          "name": "Jane creates a private task",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('privateTaskId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Jane's private task\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/tasks"
+          }
+        },
+        {
+          "name": "Bob signs up (now signed in as Bob)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.test('Signed in as Bob', () => {",
+                  "  pm.expect(pm.response.json().email).to.eql(pm.collectionVariables.get('otherEmail'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{otherEmail}}\",\n  \"fullName\": \"Bob Smith\",\n  \"password\": \"{{password}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/auth/signup",
+            "description": "Signing up replaces Jane's cookie with Bob's."
+          }
+        },
+        {
+          "name": "Bob's task list does not include Jane's task",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('Empty for Bob', () => pm.expect(pm.response.json()).to.eql([]));"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/tasks" }
+        },
+        {
+          "name": "Bob reads Jane's task (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found (not 403)', () => pm.response.to.have.status(404));",
+                  "pm.test('Same message as a task that does not exist', () => {",
+                  "  pm.expect(pm.response.json().message).to.eql('Task not found');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/tasks/{{privateTaskId}}" }
+        },
+        {
+          "name": "Bob edits Jane's task (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('404 Not Found', () => pm.response.to.have.status(404));"]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"hacked\",\n  \"isCompleted\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/tasks/{{privateTaskId}}"
+          }
+        },
+        {
+          "name": "Bob deletes Jane's task (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('404 Not Found', () => pm.response.to.have.status(404));"]
+              }
+            }
+          ],
+          "request": { "method": "DELETE", "header": [], "url": "{{baseUrl}}/tasks/{{privateTaskId}}" }
+        },
+        {
+          "name": "Jane signs back in",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/auth/signin"
+          }
+        },
+        {
+          "name": "Jane's task is unchanged",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('Not modified by Bob', () => {",
+                  "  const task = pm.response.json();",
+                  "  pm.expect(task.title).to.eql(\"Jane's private task\");",
+                  "  pm.expect(task.isCompleted).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/tasks/{{privateTaskId}}" }
+        },
+        {
+          "name": "Sign out",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('204 No Content', () => pm.response.to.have.status(204));"]
+              }
+            }
+          ],
+          "request": { "method": "POST", "header": [], "url": "{{baseUrl}}/auth/signout" }
+        }
+      ]
+    }
+  ]
+}
