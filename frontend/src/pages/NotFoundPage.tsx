@@ -1,18 +1,29 @@
-import { Box, Button, Typography } from '@mui/material';
+import SearchOffRounded from '@mui/icons-material/SearchOffRounded';
+import { Box, Button, Card } from '@mui/material';
 import { Link } from 'react-router';
+import { BrandLogo } from '../components/BrandMark';
+import { CenteredPage } from '../components/CenteredPage';
+import { EmptyState } from '../components/EmptyState';
 
 export function NotFoundPage() {
   return (
-    <Box sx={{ textAlign: 'center', py: 10 }}>
-      <Typography variant="h4" component="h1" gutterBottom>
-        Page not found
-      </Typography>
-      <Typography color="text.secondary" sx={{ mb: 3 }}>
-        The page you are looking for doesn&apos;t exist.
-      </Typography>
-      <Button component={Link} to="/" variant="contained">
-        Go to your tasks
-      </Button>
-    </Box>
+    <CenteredPage>
+      <Box sx={{ display: 'flex', justifyContent: 'center', mb: 3 }}>
+        <BrandLogo />
+      </Box>
+      <Card>
+        <EmptyState
+          titleComponent="h1"
+          icon={<SearchOffRounded />}
+          title="Page not found"
+          description="The page you are looking for doesn't exist. The link may be broken, or the page may have moved."
+          action={
+            <Button component={Link} to="/" variant="contained">
+              Go to your tasks
+            </Button>
+          }
+        />
+      </Card>
+    </CenteredPage>
   );
 }

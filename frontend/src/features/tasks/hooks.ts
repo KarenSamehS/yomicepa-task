@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiError } from '../../lib/api-client';
 import { useCurrentUser } from '../auth/hooks';
 import { tasksApi, type NewTask, type Task, type TaskChanges } from './api';
 
@@ -43,6 +44,13 @@ function useTaskMutation<TVariables, TData>(
     },
   });
 }
+
+/**
+ * True when a change failed because the task no longer exists, for example because it was
+ * deleted in another tab. The API answers 404 for that (and for another user's task, which
+ * this app never asks about).
+ */
+export const isTaskGone = (error: unknown) => error instanceof ApiError && error.status === 404;
 
 /** The list is newest first, so a new task goes on top. */
 export const useCreateTask = () =>

@@ -8,7 +8,7 @@ interface TaskFieldsProps {
   autoFocus?: boolean;
 }
 
-/** Title and description inputs, shared by the add form and the edit dialog. */
+/** Title and description with visible labels, for the edit dialog. */
 export function TaskFields({ register, errors, autoFocus }: TaskFieldsProps) {
   return (
     <>
@@ -21,8 +21,9 @@ export function TaskFields({ register, errors, autoFocus }: TaskFieldsProps) {
       />
       <TextField
         label="Description (optional)"
+        placeholder="Add details"
         multiline
-        minRows={2}
+        minRows={3}
         {...register('description')}
         error={!!errors.description}
         helperText={errors.description?.message}

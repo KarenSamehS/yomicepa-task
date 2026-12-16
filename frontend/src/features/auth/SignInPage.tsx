@@ -3,7 +3,7 @@ import { Button, Stack, TextField } from '@mui/material';
 import { useForm } from 'react-hook-form';
 import { FormError } from '../../components/FormError';
 import { errorMessage } from '../../lib/error-message';
-import { AuthCard, PasswordField } from './components';
+import { AuthLayout, PasswordField } from './components';
 import { useSignIn } from './hooks';
 import { signInSchema, type SignInValues } from './schemas';
 
@@ -33,8 +33,9 @@ export function SignInPage() {
   });
 
   return (
-    <AuthCard
+    <AuthLayout
       title="Sign in"
+      subtitle="Welcome back. Sign in to get to your tasks."
       footer={{ text: "Don't have an account?", linkText: 'Create one', to: '/signup' }}
     >
       <form onSubmit={(e) => void onSubmit(e)} noValidate>
@@ -61,6 +62,6 @@ export function SignInPage() {
           </Button>
         </Stack>
       </form>
-    </AuthCard>
+    </AuthLayout>
   );
 }

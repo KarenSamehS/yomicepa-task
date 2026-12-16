@@ -4,7 +4,7 @@ import { useForm, type FieldError } from 'react-hook-form';
 import { ApiError } from '../../lib/api-client';
 import { FormError } from '../../components/FormError';
 import { errorMessage } from '../../lib/error-message';
-import { AuthCard, PasswordField } from './components';
+import { AuthLayout, PasswordField } from './components';
 import { useSignUp } from './hooks';
 import { PASSWORD_HINT, signUpSchema, type SignUpValues } from './schemas';
 
@@ -47,8 +47,9 @@ export function SignUpPage() {
   });
 
   return (
-    <AuthCard
+    <AuthLayout
       title="Create your account"
+      subtitle="Start organizing your work in under a minute."
       footer={{ text: 'Already have an account?', linkText: 'Sign in', to: '/signin' }}
     >
       <form onSubmit={(e) => void onSubmit(e)} noValidate>
@@ -82,6 +83,6 @@ export function SignUpPage() {
           </Button>
         </Stack>
       </form>
-    </AuthCard>
+    </AuthLayout>
   );
 }
