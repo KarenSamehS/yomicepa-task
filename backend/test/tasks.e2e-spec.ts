@@ -66,6 +66,8 @@ describe('Tasks (e2e)', () => {
       .send({ title: 'Buy oat milk', description: null })
       .expect(200);
     expect(edited.body).toMatchObject({ title: 'Buy oat milk', description: null, isCompleted: false });
+    expect(edited.body.createdAt).toBe(created.body.createdAt);
+    expect(Date.parse(edited.body.updatedAt)).toBeGreaterThan(Date.parse(created.body.updatedAt));
 
     const completed = await alice.patch(`/api/tasks/${id}`).send({ isCompleted: true }).expect(200);
     expect(completed.body).toMatchObject({ title: 'Buy oat milk', isCompleted: true });
@@ -75,6 +77,17 @@ describe('Tasks (e2e)', () => {
 
     await alice.delete(`/api/tasks/${id}`).expect(204);
     await alice.get(`/api/tasks/${id}`).expect(404);
+  });
+
+  it('stores and returns non-ASCII text intact (accents, Arabic, emoji)', async () => {
+    // Only the real database can catch this: emoji need 4-byte utf8mb4 columns.
+    const title = 'Ünïcødé مهمة 😀';
+    const description = 'Écrire le rapport ✅ — 截止日期 🗓️';
+
+    const created = await alice.post('/api/tasks').send({ title, description }).expect(201);
+    const fetched = await alice.get(`/api/tasks/${created.body.id}`).expect(200);
+
+    expect(fetched.body).toMatchObject({ title, description });
   });
 
   it('lists tasks newest first', async () => {
@@ -104,9 +117,15 @@ describe('Tasks (e2e)', () => {
     });
 
     it("returns 404 (not 403) when Bob reads, updates or deletes Alice's task", async () => {
-      await bob.get(`/api/tasks/${aliceTaskId}`).expect(404);
-      await bob.patch(`/api/tasks/${aliceTaskId}`).send({ title: 'hacked', isCompleted: true }).expect(404);
-      await bob.delete(`/api/tasks/${aliceTaskId}`).expect(404);
+      const responses = [
+        await bob.get(`/api/tasks/${aliceTaskId}`).expect(404),
+        await bob.patch(`/api/tasks/${aliceTaskId}`).send({ title: 'hacked', isCompleted: true }).expect(404),
+        await bob.delete(`/api/tasks/${aliceTaskId}`).expect(404),
+      ];
+      // Same body as a task that doesn't exist at all: nothing reveals that it does.
+      for (const res of responses) {
+        expect(res.body).toMatchObject({ statusCode: 404, error: 'Not Found', message: 'Task not found' });
+      }
 
       // ...and Alice's task is untouched.
       const own = await alice.get(`/api/tasks/${aliceTaskId}`).expect(200);
@@ -160,12 +179,22 @@ describe('Tasks (e2e)', () => {
       expect(res.body.message).toMatch(/uuid/i);
     });
 
-    it('returns 404 for a well-formed id that does not exist', async () => {
+    it('returns 404 "Task not found" for a well-formed id that does not exist', async () => {
       const missing = '00000000-0000-4000-8000-000000000000';
 
-      await alice.get(`/api/tasks/${missing}`).expect(404);
-      await alice.patch(`/api/tasks/${missing}`).send({ title: 'x' }).expect(404);
-      await alice.delete(`/api/tasks/${missing}`).expect(404);
+      const responses = [
+        await alice.get(`/api/tasks/${missing}`).expect(404),
+        await alice.patch(`/api/tasks/${missing}`).send({ title: 'x' }).expect(404),
+        await alice.delete(`/api/tasks/${missing}`).expect(404),
+      ];
+      for (const res of responses) {
+        expect(res.body).toMatchObject({ statusCode: 404, error: 'Not Found', message: 'Task not found' });
+      }
+    });
+
+    it('accepts a title of exactly 200 characters and rejects 201', async () => {
+      await alice.post('/api/tasks').send({ title: 'x'.repeat(200) }).expect(201);
+      await alice.post('/api/tasks').send({ title: 'x'.repeat(201) }).expect(400);
     });
   });
 });

@@ -18,10 +18,15 @@ export default defineConfig({
     // Applies migrations to the test database once, before any test file runs.
     globalSetup: ['./test/global-setup.ts'],
     // Real environment variables win over .env in the app's ConfigModule, so these
-    // override the development values for the app under test.
+    // override the development values for the app under test. Everything the tests rely on
+    // is fixed here: the suite only needs TEST_DATABASE_URL, not a filled-in dev .env.
     env: {
       NODE_ENV: 'test',
       DATABASE_URL: testDatabaseUrl,
+      // Test-only signing key; never used outside this suite.
+      JWT_SECRET: 'e2e-test-secret-not-used-anywhere-else-0123456789',
+      JWT_EXPIRES_IN_SECONDS: '3600',
+      CORS_ORIGIN: 'http://localhost:5173',
       // Test clients send cookies over plain HTTP.
       COOKIE_SECURE: 'false',
     },

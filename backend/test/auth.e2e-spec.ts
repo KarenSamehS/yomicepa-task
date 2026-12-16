@@ -73,6 +73,20 @@ describe('Auth (e2e)', () => {
       expect(res.body.message).toBe('Email is already registered');
     });
 
+    it('lets exactly one of two simultaneous signups with the same email succeed', async () => {
+      // Both requests pass any "does this email exist?" check before either inserts;
+      // only the database's unique index can stop the second one.
+      const [a, b] = await Promise.all([
+        request(http).post('/api/auth/signup').send(jane),
+        request(http).post('/api/auth/signup').send({ ...jane, email: 'JANE@example.com' }),
+      ]);
+
+      expect([a.status, b.status].sort((x, y) => x - y)).toEqual([201, 409]);
+      const conflict = a.status === 409 ? a : b;
+      expect(conflict.body.message).toBe('Email is already registered');
+      expect(await app.get(PrismaService).user.count()).toBe(1);
+    });
+
     it('rejects an invalid body with every validation message', async () => {
       const res = await request(http)
         .post('/api/auth/signup')

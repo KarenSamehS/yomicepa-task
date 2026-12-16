@@ -36,6 +36,18 @@ describe('Auth rate limiting (e2e)', () => {
     expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
   });
 
+  it(`blocks signup attempts beyond ${AUTH_RATE_LIMIT.limit} per minute with 429`, async () => {
+    // Guards run before validation, so even rejected (400) requests count: a script
+    // spamming junk is throttled too. Empty bodies also keep this test fast (no hashing).
+    const attempt = () => request(app.getHttpServer()).post('/api/auth/signup').send({});
+
+    for (let i = 0; i < AUTH_RATE_LIMIT.limit; i++) {
+      await attempt().expect(400);
+    }
+
+    await attempt().expect(429);
+  });
+
   it('does not rate-limit GET /api/auth/me', async () => {
     for (let i = 0; i < AUTH_RATE_LIMIT.limit + 5; i++) {
       await request(app.getHttpServer()).get('/api/auth/me').expect(401);

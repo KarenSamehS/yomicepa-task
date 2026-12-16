@@ -28,6 +28,26 @@ describe('Global HTTP pipeline (e2e)', () => {
     expect(typeof res.body.timestamp).toBe('string');
   });
 
+  it('returns malformed JSON as a 400 in the standard error format', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/auth/signin')
+      .set('Content-Type', 'application/json')
+      .send('{"email": "a@b.c", ')
+      .expect(400);
+
+    expect(res.body).toMatchObject({ statusCode: 400, error: 'Bad Request', path: '/api/auth/signin' });
+    expect(JSON.stringify(res.body)).not.toMatch(/at .+\.js:\d+/); // no stack trace
+  });
+
+  it('rejects bodies over the 100 KB limit with 413 in the standard error format', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/auth/signin')
+      .send({ email: 'a@b.c', password: 'x'.repeat(200_000) })
+      .expect(413);
+
+    expect(res.body).toMatchObject({ statusCode: 413, error: 'Payload Too Large' });
+  });
+
   it('sends security headers from helmet', async () => {
     const res = await request(app.getHttpServer()).get('/api/does-not-exist');
 
