@@ -5,9 +5,9 @@ import {
   IsEmail,
   IsNotEmpty,
   IsString,
-  Matches,
   MaxLength,
   MinLength,
+  ValidateBy,
 } from 'class-validator';
 import {
   PASSWORD_LETTER,
@@ -18,6 +18,18 @@ import {
   PASSWORD_SPECIAL,
 } from '../password.policy.js';
 import { normalizeEmail, trimString } from '../../common/transforms.js';
+
+/**
+ * Like `@Matches`, but under its own rule name. class-validator keys error messages by rule
+ * name, so three `@Matches` on one property overwrite each other and a password missing both a
+ * number and a special character would only report one of the two.
+ */
+function ContainsCharacter(name: string, pattern: RegExp, message: string): PropertyDecorator {
+  return ValidateBy(
+    { name, validator: { validate: (value: unknown) => typeof value === 'string' && pattern.test(value) } },
+    { message },
+  );
+}
 
 export class SignupDto {
   @ApiProperty({ example: 'jane@example.com', maxLength: 255 })
@@ -44,8 +56,12 @@ export class SignupDto {
   @MinLength(PASSWORD_MIN_LENGTH, { message: 'password must be at least 8 characters long' })
   @MaxLength(PASSWORD_MAX_LENGTH, { message: 'password must be at most 64 characters long' })
   @IsByteLength(0, PASSWORD_MAX_BYTES, { message: 'password is too long' })
-  @Matches(PASSWORD_LETTER, { message: 'password must contain at least one letter' })
-  @Matches(PASSWORD_NUMBER, { message: 'password must contain at least one number' })
-  @Matches(PASSWORD_SPECIAL, { message: 'password must contain at least one special character' })
+  @ContainsCharacter('passwordLetter', PASSWORD_LETTER, 'password must contain at least one letter')
+  @ContainsCharacter('passwordNumber', PASSWORD_NUMBER, 'password must contain at least one number')
+  @ContainsCharacter(
+    'passwordSpecial',
+    PASSWORD_SPECIAL,
+    'password must contain at least one special character',
+  )
   password: string;
 }

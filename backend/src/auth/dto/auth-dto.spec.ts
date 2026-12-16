@@ -53,6 +53,21 @@ describe('SignupDto', () => {
     expect(await errorsFor(SignupDto, { ...valid, password })).toContain(expected);
   });
 
+  it('reports every broken password rule at once, not just one', async () => {
+    expect(await errorsFor(SignupDto, { ...valid, password: 'onlyletters' })).toEqual(
+      expect.arrayContaining([
+        'password must contain at least one number',
+        'password must contain at least one special character',
+      ]),
+    );
+    expect(await errorsFor(SignupDto, { ...valid, password: '########' })).toEqual(
+      expect.arrayContaining([
+        'password must contain at least one letter',
+        'password must contain at least one number',
+      ]),
+    );
+  });
+
   it('accepts non-Latin letters', async () => {
     await expect(validate(SignupDto, { ...valid, password: 'كلمةسر#123' })).resolves.toBeDefined();
   });
