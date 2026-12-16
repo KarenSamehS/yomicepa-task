@@ -1,6 +1,10 @@
 # Local development database only. The backend and frontend run on the host with npm.
 # Every value can be overridden through a root .env file (see .env.example).
 # The defaults are throwaway local-dev credentials; never reuse them anywhere else.
+
+# Fixed project name so container/volume names don't depend on the checkout folder's name.
+name: yomicepa-task
+
 services:
   mysql:
     image: mysql:8.4
