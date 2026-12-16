@@ -17,7 +17,7 @@ import {
   PASSWORD_NUMBER,
   PASSWORD_SPECIAL,
 } from '../password.policy.js';
-import { normalizeEmail, trimString } from './transforms.js';
+import { normalizeEmail, trimString } from '../../common/transforms.js';
 
 export class SignupDto {
   @ApiProperty({ example: 'jane@example.com', maxLength: 255 })

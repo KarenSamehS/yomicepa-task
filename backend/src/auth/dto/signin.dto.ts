@@ -2,7 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsEmail, IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import { PASSWORD_MAX_LENGTH } from '../password.policy.js';
-import { normalizeEmail } from './transforms.js';
+import { normalizeEmail } from '../../common/transforms.js';
 
 /**
  * Sign-in only checks shape, not the password rules: rejecting a password for "missing a
