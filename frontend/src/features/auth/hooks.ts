@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../lib/api-client';
 import { authApi, type User } from './api';
 
@@ -39,5 +39,27 @@ export function useSignIn() {
   return useMutation({
     mutationFn: authApi.signIn,
     onSuccess: (user) => queryClient.setQueryData(currentUserKey, user),
+  });
+}
+
+/**
+ * Forgets the signed-in user and everything loaded for them (their tasks), so nothing of
+ * theirs stays in memory or shows up for whoever signs in next. The route guard then sends
+ * the browser to the sign-in page. Used on sign-out and when the session expires (any 401).
+ */
+export function clearSession(queryClient: QueryClient) {
+  queryClient.setQueryData(currentUserKey, null);
+  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== currentUserKey[0] });
+}
+
+/**
+ * Only signs out locally once the API has cleared the cookie: if the request fails, the
+ * cookie is still there and the user would be signed in again on the next page load.
+ */
+export function useSignOut() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: authApi.signOut,
+    onSuccess: () => clearSession(queryClient),
   });
 }

@@ -1,5 +1,5 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
-import { currentUserKey } from '../features/auth/hooks';
+import { clearSession } from '../features/auth/hooks';
 import { ApiError } from '../lib/api-client';
 
 const MAX_RETRIES = 2;
@@ -17,11 +17,11 @@ export function shouldRetry(failureCount: number, error: unknown): boolean {
 }
 
 export function createQueryClient(): QueryClient {
-  // Any 401 means the session is gone (expired, or signed out in another tab). Marking the
-  // user as signed out makes the route guard send them to the sign-in page.
+  // Any 401 means the session is gone (expired, or signed out in another tab): sign out
+  // locally too, which makes the route guard send the user to the sign-in page.
   const onError = (error: unknown) => {
     if (error instanceof ApiError && error.status === 401) {
-      queryClient.setQueryData(currentUserKey, null);
+      clearSession(queryClient);
     }
   };
 

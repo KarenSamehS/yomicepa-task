@@ -1,10 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, Stack, TextField } from '@mui/material';
 import { useForm } from 'react-hook-form';
-import { AuthCard, FormError, PasswordField } from './components';
+import { FormError } from '../../components/FormError';
+import { errorMessage } from '../../lib/error-message';
+import { AuthCard, PasswordField } from './components';
 import { useSignIn } from './hooks';
 import { signInSchema, type SignInValues } from './schemas';
-import { serverErrorMessage } from './server-errors';
 
 export function SignInPage() {
   const signIn = useSignIn();
@@ -27,7 +28,7 @@ export function SignInPage() {
     } catch (error) {
       // "Invalid email or password" (401), "Too many attempts" (429), server unreachable...
       // The API deliberately doesn't say which field was wrong, so neither do we.
-      setError('root.server', { message: serverErrorMessage(error) });
+      setError('root.server', { message: errorMessage(error) });
     }
   });
 

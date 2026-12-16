@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { characterCount } from '../../lib/text';
 
 /**
  * Mirrors backend/src/auth/password.policy.ts and the sign-up/sign-in DTOs; keep them in sync.
@@ -14,11 +15,6 @@ const NUMBER = /\p{N}/u;
 /** Anything that is not a letter, a number or whitespace. */
 const SPECIAL = /[^\p{L}\p{N}\s]/u;
 
-/**
- * Length in characters as the API counts them: an emoji is one character, not two
- * (JavaScript's `.length` counts UTF-16 code units).
- */
-const characterCount = (value: string) => [...value].length;
 const byteCount = (value: string) => new TextEncoder().encode(value).length;
 
 export const PASSWORD_HINT =

@@ -2,10 +2,11 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, Stack, TextField } from '@mui/material';
 import { useForm, type FieldError } from 'react-hook-form';
 import { ApiError } from '../../lib/api-client';
-import { AuthCard, FormError, PasswordField } from './components';
+import { FormError } from '../../components/FormError';
+import { errorMessage } from '../../lib/error-message';
+import { AuthCard, PasswordField } from './components';
 import { useSignUp } from './hooks';
 import { PASSWORD_HINT, signUpSchema, type SignUpValues } from './schemas';
-import { serverErrorMessage } from './server-errors';
 
 /** Every broken password rule, one per line, rather than only the first. */
 function passwordHelperText(error: FieldError | undefined): string | undefined {
@@ -40,7 +41,7 @@ export function SignUpPage() {
       if (error instanceof ApiError && error.status === 409) {
         setError('email', { message: 'This email is already registered' }, { shouldFocus: true });
       } else {
-        setError('root.server', { message: serverErrorMessage(error) });
+        setError('root.server', { message: errorMessage(error) });
       }
     }
   });
