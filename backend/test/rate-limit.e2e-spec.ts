@@ -16,25 +16,34 @@ describe('Auth rate limiting (e2e)', () => {
     await app.close();
   });
 
-  it(`blocks sign-in attempts beyond ${AUTH_RATE_LIMIT.limit} per minute with 429`, async () => {
-    const attempt = () =>
-      request(app.getHttpServer())
-        .post('/api/auth/signin')
-        .send({ email: 'victim@example.com', password: 'Guess#123' });
+  // Each sign-in for the unknown email still runs a full bcrypt comparison (cost 12, ~0.3-0.6 s;
+  // that's the timing protection), so the 10 attempts alone take ~5 s: right at Vitest's
+  // default 5 s timeout, which made this test fail on a busy machine.
+  const SIGNIN_TEST_TIMEOUT_MS = 30_000;
 
-    // Sequential, like a script guessing passwords; each one is a normal 401.
-    for (let i = 0; i < AUTH_RATE_LIMIT.limit; i++) {
-      await attempt().expect(401);
-    }
+  it(
+    `blocks sign-in attempts beyond ${AUTH_RATE_LIMIT.limit} per minute with 429`,
+    async () => {
+      const attempt = () =>
+        request(app.getHttpServer())
+          .post('/api/auth/signin')
+          .send({ email: 'victim@example.com', password: 'Guess#123' });
 
-    const blocked = await attempt().expect(429);
-    expect(blocked.body).toMatchObject({
-      statusCode: 429,
-      error: 'Too Many Requests',
-      message: 'Too many attempts, please try again later',
-    });
-    expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
-  });
+      // Sequential, like a script guessing passwords; each one is a normal 401.
+      for (let i = 0; i < AUTH_RATE_LIMIT.limit; i++) {
+        await attempt().expect(401);
+      }
+
+      const blocked = await attempt().expect(429);
+      expect(blocked.body).toMatchObject({
+        statusCode: 429,
+        error: 'Too Many Requests',
+        message: 'Too many attempts, please try again later',
+      });
+      expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+    },
+    SIGNIN_TEST_TIMEOUT_MS,
+  );
 
   it(`blocks signup attempts beyond ${AUTH_RATE_LIMIT.limit} per minute with 429`, async () => {
     // Guards run before validation, so even rejected (400) requests count: a script
